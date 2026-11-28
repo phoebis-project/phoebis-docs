@@ -169,6 +169,43 @@ echo '<a href="mailto:reader@example.com">write</a>' > "$tmp/mail-site/index.htm
 out=$(python3 "$check" links "$tmp/mail-site" 2>&1) \
   || fail "a mail address was read as a link into the site: $out"
 
+# A link written with the site's own address is a link into the site in another spelling, so it has to resolve.
+mkdir -p "$tmp/own-address-site/installation"
+: > "$tmp/own-address-site/installation/index.html"
+echo '<a href="https://docs.example/manual/installation/">ok</a>' > "$tmp/own-address-site/index.html"
+python3 "$check" links "$tmp/own-address-site" >/dev/null \
+  || fail "a link at the site's own address to a page of the build was refused"
+echo '<a href="https://docs.example/manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="http://docs.example/manual/missing-http/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="//docs.example/manual/missing-no-scheme/">gone</a>' >> "$tmp/own-address-site/index.html"
+out=$(python3 "$check" links "$tmp/own-address-site" 2>&1) \
+  && fail "a link at the site's own address to a missing page passed"
+echo "$out" | grep -q "index.html: https://docs.example/manual/missing/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address: $out"
+echo "$out" | grep -q "index.html: http://docs.example/manual/missing-http/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address under http: $out"
+echo "$out" | grep -q "index.html: //docs.example/manual/missing-no-scheme/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address with no scheme: $out"
+
+# Another site can share the host under another first segment, and its pages are no files of this site.
+mkdir -p "$tmp/sibling-site"
+echo '<a href="https://docs.example/other/page/">ok</a>' > "$tmp/sibling-site/index.html"
+out=$(python3 "$check" links "$tmp/sibling-site" 2>&1) \
+  || fail "a link at the site's host under another first segment was refused: $out"
+
+# Another server can answer on the site's host, under another port or another scheme, and its pages are no files of
+# this site.
+mkdir -p "$tmp/other-server-site"
+echo '<a href="https://docs.example:8443/manual/missing/">ok</a>' > "$tmp/other-server-site/index.html"
+echo '<a href="ftp://docs.example/manual/missing/">ok</a>' >> "$tmp/other-server-site/index.html"
+out=$(python3 "$check" links "$tmp/other-server-site" 2>&1) \
+  || fail "a link at the site's host under another port or scheme was refused: $out"
+
+# `about:blank` carries a scheme and no host, and it names no file of the site.
+mkdir -p "$tmp/about-site"
+echo '<iframe src="about:blank"></iframe>' > "$tmp/about-site/index.html"
+out=$(python3 "$check" links "$tmp/about-site" 2>&1) || fail "about:blank was read as a link into the site: $out"
+
 # The prose rules: each rule fires outside a code span and a fenced block and stays quiet inside them, a fence
 # closes only on its own character and length, and a span wrapped across two lines is code on both.
 mkdir -p "$tmp/prose"
@@ -266,5 +303,12 @@ python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-site" >/dev/null \
 echo '<a href="/missing/">gone</a>' >> "$tmp/bare-site/index.html"
 out=$(python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-site" 2>&1) && fail "a dangling root-relative link passed without a prefix"
 echo "$out" | grep -q "index.html: /missing/ resolves to nothing" || fail "wrong finding without a prefix: $out"
+
+# A full address with no path names the host's root, where a bare fragment names the page itself.
+mkdir -p "$tmp/bare-root-site/nested"
+echo '<h1 id="intro">Intro</h1>' > "$tmp/bare-root-site/index.html"
+echo '<a href="https://docs.example#intro">home</a>' > "$tmp/bare-root-site/nested/index.html"
+out=$(python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-root-site" 2>&1) \
+  || fail "a full address with no path was read as the linking page: $out"
 
 echo "check-site: ok"

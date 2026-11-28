@@ -14,15 +14,19 @@ import pathlib
 import re
 import sys
 import tomllib
+import typing
 import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 SITE = BUILD / "site"
 
-# The schemes of a value that names no file of this site. A value that names a host is another host's as well,
-# whatever its scheme, and `link_kind` tests a value for one of Google's font hosts ahead of both.
-SKIPPED = frozenset({"data", "http", "https", "javascript", "mailto", "tel"})
+# The schemes of a value that names no file of this site, `about` among them, since `about:blank` names no host and no
+# file. A value that names a host is another host's unless its scheme is `http`, `https` or none and its host, its port
+# and its path prefix are the site's own, and `link_kind` tests a value for one of Google's font hosts ahead of both.
+SKIPPED = frozenset({"about", "data", "http", "https", "javascript", "mailto", "tel"})
+# The port that a web scheme names where an address gives none.
+DEFAULT_PORTS = {"http": 80, "https": 443}
 # The theme asks these two hosts for its faces, which hands Google each reader's address, unless `font = false` in
 # zensical.toml switches the request off. The strict build passes a lost or misspelled setting, so the arm reports a
 # value at either host where it skips each other host.
@@ -41,30 +45,59 @@ STYLE_LINK = re.compile(
 SKIP_LINK = "#__skip"
 
 
-def site_prefix(config: pathlib.Path) -> list[str] | None:
-    """The path segments `site_url` publishes the site under, an empty list for an address without a path, or None
-    after printing why the configuration names no address."""
+class Address(typing.NamedTuple):
+    """The site's own address as `site_url` gives it: its scheme, its host in lower case, its port where the
+    address names one that is not the scheme's own, and the path segments that it publishes the site under."""
+    scheme: str
+    host: str
+    port: int | None
+    prefix: tuple[str, ...]
+
+
+def site_address(config: pathlib.Path) -> Address | None:
+    """The site's own address as `site_url` gives it, or None after printing why the configuration names no
+    address."""
     with open(config, "rb") as file:
         url = tomllib.load(file).get("project", {}).get("site_url")
     if not url:
         print(f"{config.name}: no site_url under [project]")
         return None
-    path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
-    return [segment for segment in path.split("/") if segment]
+    parts = urllib.parse.urlsplit(url)
+    path = urllib.parse.unquote(parts.path)
+    return Address(
+        scheme=parts.scheme,
+        host=parts.hostname or "",
+        port=None if parts.port == DEFAULT_PORTS.get(parts.scheme) else parts.port,
+        prefix=tuple(segment for segment in path.split("/") if segment),
+    )
 
 
-def link_kind(raw):
+def link_kind(raw, own):
     """The kind of a page's or a style sheet's value: "font" at a font host of Google, None for another host's value
     that the check skips and "site" for one that has to resolve. The scheme and the host are read as a browser reads
-    them, so a scheme in upper case and a value that starts with `//` are another host's."""
+    them, and a value that names a host is another host's unless its scheme is `http`, `https` or none and its host,
+    its port and its path prefix are the site's own."""
     try:
         parts = urllib.parse.urlsplit(raw)
+        port = parts.port
     except ValueError:
-        # A malformed address, such as one with an unclosed `[`, names no font host and no file of the site.
+        # A malformed address, such as one with an unclosed `[` or a port that is no number, names no font host and
+        # no file of the site.
         return None
     if parts.hostname in FONT_HOSTS:
         return "font"
-    if parts.netloc or parts.scheme in SKIPPED:
+    if parts.netloc:
+        scheme = parts.scheme or own.scheme
+        segments = urllib.parse.unquote(parts.path).lstrip("/").split("/")
+        if (
+            scheme in DEFAULT_PORTS
+            and parts.hostname == own.host
+            and (None if port == DEFAULT_PORTS.get(scheme) else port) == own.port
+            and tuple(segments[: len(own.prefix)]) == own.prefix
+        ):
+            return "site"
+        return None
+    if parts.scheme in SKIPPED:
         return None
     return "site"
 
@@ -73,8 +106,9 @@ class Links(html.parser.HTMLParser):
     """The hrefs and srcs a page carries and the ids the site build gave its headings and anchors. Of another host's
     links it keeps the ones at a font host of Google, in a list of their own, and drops the rest."""
 
-    def __init__(self):
+    def __init__(self, own):
         super().__init__()
+        self.own = own
         self.found = []
         # A `src` fragment is the theme's light and dark switch on an image, not a place on a page, so only an
         # `href` has its fragment checked.
@@ -85,7 +119,7 @@ class Links(html.parser.HTMLParser):
     def handle_starttag(self, tag, attrs):
         for name, value in attrs:
             if name in ("href", "src") and value:
-                kind = link_kind(value)
+                kind = link_kind(value, self.own)
                 if kind == "font":
                     self.font_hosts.append(value)
                 elif kind == "site":
@@ -97,27 +131,31 @@ class Links(html.parser.HTMLParser):
 
 
 @functools.cache
-def parsed(page):
-    parser = Links()
+def parsed(page, own):
+    parser = Links(own)
     parser.feed(page.read_text(encoding="utf-8"))
     return parser
 
 
-def target_of(site, prefix, page, raw):
+def target_of(site, own, page, raw):
     """The file a link lands on, a directory read as its `index.html` and a link without a path as `page`
-    itself, or None when the link resolves to nothing. `site` arrives resolved, since the containment test reads it
-    against a resolved target."""
-    path = urllib.parse.unquote(urllib.parse.urlsplit(raw).path)
+    itself unless it names a host, or None when the link resolves to nothing. `site` arrives resolved, since the
+    containment test reads it against a resolved target."""
+    parts = urllib.parse.urlsplit(raw)
+    path = urllib.parse.unquote(parts.path)
     if not path:
-        return page
+        if not parts.netloc:
+            return page
+        # A full address with no path names the host's root, where a bare fragment names the page itself.
+        path = "/"
     if path.startswith("/"):
         # A root-relative link must carry the prefix site_url publishes this site under. A browser resolves
         # it against the host root, not against site/, so a link missing the prefix is dangling regardless
         # of whether some other path happens to exist under site/.
-        parts = path.lstrip("/").split("/")
-        if parts[: len(prefix)] != prefix:
+        segments = path.lstrip("/").split("/")
+        if tuple(segments[: len(own.prefix)]) != own.prefix:
             return None
-        target = site / "/".join(parts[len(prefix) :])
+        target = site / "/".join(segments[len(own.prefix) :])
     else:
         target = page.parent / path
     target = target.resolve()
@@ -130,24 +168,24 @@ def target_of(site, prefix, page, raw):
     return None
 
 
-def resolves(site, prefix, page, raw):
-    return target_of(site, prefix, page, raw) is not None
+def resolves(site, own, page, raw):
+    return target_of(site, own, page, raw) is not None
 
 
-def fragment_missing_from(site, prefix, page, raw):
+def fragment_missing_from(site, own, page, raw):
     """The page whose ids lack a link's fragment: the page itself for a bare `#x`, the resolved target for
     `page/#x`. None when the fragment is among them or there is none to check."""
     fragment = urllib.parse.unquote(urllib.parse.urlsplit(raw).fragment)
     if not fragment or raw == SKIP_LINK:
         return None
-    target = target_of(site, prefix, page, raw)
+    target = target_of(site, own, page, raw)
     # A link that lands nowhere is the path check's finding, and an image or a file other than a page has no ids.
     if target is None or target.suffix != ".html":
         return None
-    return None if fragment in parsed(target).ids else target
+    return None if fragment in parsed(target, own).ids else target
 
 
-def check_links(site, prefix):
+def check_links(site, own):
     # Resolved first, so a page and the target a link resolves to share one root for the paths a finding prints.
     site = site.resolve()
     pages = sorted(site.rglob("*.html"))
@@ -163,26 +201,26 @@ def check_links(site, prefix):
         findings += 1
 
     for page in pages:
-        parser = parsed(page)
+        parser = parsed(page, own)
         for raw in parser.font_hosts:
             report(page, raw, "names a font host of Google")
             named.add(page)
         for raw in parser.found:
-            if not resolves(site, prefix, page, raw):
+            if not resolves(site, own, page, raw):
                 report(page, raw, "resolves to nothing")
         for raw in parser.hrefs:
-            target = fragment_missing_from(site, prefix, page, raw)
+            target = fragment_missing_from(site, own, page, raw)
             if target is not None:
                 report(page, raw, f"names no heading or anchor in {target.relative_to(site)}")
     # A browser reads a style sheet's value against the sheet's folder, whichever page loads the sheet.
     for sheet in sorted(site.rglob("*.css")):
         for match in STYLE_LINK.finditer(sheet.read_text(encoding="utf-8")):
             raw = match["url"] if match["imported"] is None else match["imported"]
-            kind = link_kind(raw)
+            kind = link_kind(raw, own)
             if kind == "font":
                 report(sheet, raw, "names a font host of Google")
                 named.add(sheet)
-            elif kind == "site" and not resolves(site, prefix, sheet, raw):
+            elif kind == "site" and not resolves(site, own, sheet, raw):
                 report(sheet, raw, "resolves to nothing")
     # A browser also reads an inline style, a script's output and a `style` attribute, and the two reads above know a
     # page's `href` and `src` and a sheet's `url()` and `@import` alone. So each file they reported no font host for
@@ -282,10 +320,10 @@ USAGE = "usage: check-site.py links [SITE_DIR] | prose [PATH...]"
 
 def main(argv: list[str]) -> int:
     if len(argv) in (2, 3) and argv[1] == "links":
-        prefix = site_prefix(ROOT / "zensical.toml")
-        if prefix is None:
+        own = site_address(ROOT / "zensical.toml")
+        if own is None:
             return 1
-        return check_links(pathlib.Path(argv[2]) if len(argv) > 2 else SITE, prefix)
+        return check_links(pathlib.Path(argv[2]) if len(argv) > 2 else SITE, own)
     if len(argv) >= 2 and argv[1] == "prose":
         return check_prose(prose_files([pathlib.Path(p) for p in argv[2:]]))
     print(USAGE)

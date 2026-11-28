@@ -85,14 +85,15 @@ python3 scripts/check-site.py prose build/docs README.md ../phoebis/README.md ..
 
 `links` walks the built site for an internal link or an image that resolves to nothing, for a fragment that names no
 heading or anchor on the page it lands on and for a `url()` or an `@import` of a style sheet that resolves to nothing.
-It reads a value's scheme and host as a browser does, so a scheme in upper case and an address that starts with `//`
-count as another host's. It also searches each file of the built site for the names of Google's two font hosts, whatever
-the case of their letters, and reports a file that holds one, in an inline style, a link, a page's own text or a script.
-So a page that describes this rule refers to the two hosts and spells neither name. `prose` holds each page of the build
-tree and the four READMEs to the site's writing rules, which apply to the pages of each product: no bare `api_key`
-outside a code span, no em-dash and no en-dash, no line over 120 columns outside a table or a fenced code block, no
-semicolon on a prose line, and no word from its list of words a reference page does not use. With a path, `prose` reads
-that file or walks that folder.
+It reads a value's scheme and host as a browser does, a scheme in upper case and a host behind a leading `//` included.
+An address that names a host counts as the site's own where its scheme is `http`, `https` or none and its host, its port
+and its path prefix are those of the site's `site_url`, and as another host's otherwise. It also searches each file of
+the built site for the names of Google's two font hosts, whatever the case of their letters, and reports a file that
+holds one, in an inline style, a link, a page's own text or a script. So a page that describes this rule refers to the
+two hosts and spells neither name. `prose` holds each page of the build tree and the four READMEs to the site's writing
+rules, which apply to the pages of each product: no bare `api_key` outside a code span, no em-dash and no en-dash, no
+line over 120 columns outside a table or a fenced code block, no semicolon on a prose line, and no word from its list of
+words a reference page does not use. With a path, `prose` reads that file or walks that folder.
 
 A second build tree, such as one for a strict build while the preview serves `build/`, comes from two arguments:
 `scripts/assemble.py --out DIR` writes into that directory under the same rule as `build/`, and `scripts/check-site.py
