@@ -7,10 +7,11 @@ query parameter it does not know, and it compares each green commit with main, s
 commits that a rewrite of main dropped. Each read is one call of `gh api`, which holds the API's address and the token.
 
 `--own FOLDER=COMMIT` hands the caller's product through at its own commit, and the script reads none of its runs. With
-`--wait`, the script reads a product again every `--every` seconds while a run in progress stands above its newest green
-run, until it has slept `--wait` seconds in all, and then passes over that run with a notice. After a wait, it compares
-each commit that it took before its last sleep with main once more and stops where main no longer holds one. A product
-without a green run stops the script, or reads main with `--or-main`. A failed read stops it either way.
+`--wait`, the script reads a product again every `--every` seconds, or after what is left of the wait where that is
+shorter, while a run in progress stands above its newest green run, until it has slept `--wait` seconds in all, and then
+passes over that run with a notice. After a wait, it compares each commit that it took before its last sleep with main
+once more and stops where main no longer holds one. A product without a green run stops the script, or reads main with
+`--or-main`. A failed read stops it either way.
 
 On success the script prints one `folder=commit` line per product to its standard output, in the order of sources.toml
 and all at once, and exits 0. A stop prints none of them and exits 1. Each other line goes to the error output, which is
@@ -206,7 +207,8 @@ def main(argv: list[str]) -> int:
         type=seconds(1),
         default=10,
         metavar="SECONDS",
-        help="the seconds between two reads of a product that waits, 10 by default",
+        help="the seconds between two reads of a product that waits, or what is left of the wait where that is"
+        " shorter, 10 by default",
     )
     args = parser.parse_args(argv)
     if args.own and len(args.own) > 1:
@@ -250,8 +252,9 @@ def main(argv: list[str]) -> int:
             pending = waiting
             if pending:
                 before_sleep += taken
-                time.sleep(args.every)
-                slept += args.every
+                pause = min(args.every, args.wait - slept)
+                time.sleep(pause)
+                slept += pause
         for source in before_sleep:
             commit = commits[source.folder]
             if not held(source.repository, commit):
