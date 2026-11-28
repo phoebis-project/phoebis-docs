@@ -266,4 +266,19 @@ cp "$tmp/sources.toml" "$repo/sources.toml"
 [ "$(printf '%s\n' "$out" | wc -l)" = 1 ] || fail "an empty sources.toml printed more than one line: $out"
 grep -qF 'sources.toml' <<< "$out" || fail "the line for an empty sources.toml names no file: $out"
 
+# The assembly joins a folder of sources.toml to the build tree's docs/, so a folder that climbs out of it would put a
+# product's pages outside docs/. The run owes its line ahead of any write.
+fresh
+cp "$repo/sources.toml" "$tmp/sources.toml"
+printf '[[source]]\nfolder = "../x"\nrepository = "example/alpha"\ntitle = "Alpha"\n' > "$repo/sources.toml"
+status=0
+out=$(python3 "$repo/scripts/assemble.py" --checkout ../x="$tmp/alpha" --out "$tmp/out" 2>&1) || status=$?
+cp "$tmp/sources.toml" "$repo/sources.toml"
+[ "$status" = 1 ] || fail "a sources.toml whose folder leaves docs/ exited $status, where a refusal exits 1: $out"
+[ "$(printf '%s\n' "$out" | wc -l)" = 1 ] \
+  || fail "a sources.toml whose folder leaves docs/ printed more than one line: $out"
+grep -qF 'sources.toml' <<< "$out" || fail "the line for a folder that leaves docs/ names no file: $out"
+grep -qF '../x' <<< "$out" || fail "the line for a folder that leaves docs/ names no folder: $out"
+[ ! -e "$tmp/out" ] || fail "a run that refused a folder that leaves docs/ wrote a build tree"
+
 echo "assemble: ok"
