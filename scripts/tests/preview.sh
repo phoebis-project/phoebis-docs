@@ -77,7 +77,8 @@ PY
 repository "$tmp/number/repo"
 printf '"alpha\\nbeta" = 5\n' > "$tmp/number/repo/checkouts.toml"
 out=$(python3 "$tmp/number/repo/scripts/preview.py" 2>&1) && fail "a checkouts.toml whose value is a number passed"
-[ "$(printf '%s\n' "$out" | wc -l)" = 1 ] || fail "a checkouts.toml whose value is a number printed more than one line: $out"
+[ "$(printf '%s\n' "$out" | wc -l)" = 1 ] \
+  || fail "a checkouts.toml whose value is a number printed more than one line: $out"
 grep -qF 'checkouts.toml' <<< "$out" || fail "the line for a value that is a number names no file: $out"
 grep -qw 'alpha' <<< "$out" || fail "the line for a value that is a number names no key: $out"
 
