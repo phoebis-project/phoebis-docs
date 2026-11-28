@@ -198,7 +198,7 @@ python3 "$check" prose "$tmp/prose/pass.md" >/dev/null || fail "prose refused a 
   echo 'An em-dash — here.'
   echo 'An en-dash – here.'
   echo 'An api_key account.'
-  echo 'A span that wraps `git'
+  echo 'A span that wraps `git status;'
   echo 'worktree list` and then; a semicolon after the close.'
 } > "$tmp/prose/fail.md"
 out=$(python3 "$check" prose "$tmp/prose/fail.md" 2>&1) && fail "prose passed a page that breaks the rules"
