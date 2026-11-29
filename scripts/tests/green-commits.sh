@@ -94,6 +94,25 @@ pick() {
   out=$(PATH="$tmp/bin:$PATH" python3 "$repo/scripts/green-commits.py" "$@" 2> "$tmp/err") || status=$?
   err=$(cat "$tmp/err")
 }
+# Runs the copy as pick does, with time.sleep replaced by a recorder of its arguments, which it writes to the file
+# pauses as a Python list. A case then reads what the script slept and spends no second on it.
+pick_unslept() {
+  status=0
+  out=$(PATH="$tmp/bin:$PATH" python3 -c '
+import os, runpy, sys, time
+script, record = sys.argv[1:3]
+pauses = []
+time.sleep = pauses.append
+sys.argv = [script, *sys.argv[3:]]
+sys.path.insert(0, os.path.dirname(script))
+try:
+    runpy.run_path(script, run_name="__main__")
+finally:
+    with open(record, "w") as file:
+        print(pauses, file=file)
+' "$repo/scripts/green-commits.py" "$tmp/pauses" "$@" 2> "$tmp/err") || status=$?
+  err=$(cat "$tmp/err")
+}
 ends() {
   [ "$status" = "$1" ] || fail "$name: exit $status, where $1 was due: $err"
   [ "$out" = "$2" ] || fail "$name: the standard output was '$out', where '$2' was due"
@@ -311,18 +330,21 @@ ends 1 ""
 logged example/beta "$cb"
 
 # A wait ends where --wait puts it, so the last sleep takes what is left of the wait, and the notice of the run that
-# the script passes over names the seconds it slept. The wait here leaves one second for the second interval of two, so
-# a script that sleeps the whole interval sleeps past the wait and names 4 seconds. The run is in progress at each read.
+# the script passes over names the seconds it slept. The wait here leaves one second for the second interval of two. A
+# script that sleeps and counts the whole interval sleeps past the wait and names 4 seconds, and one that counts what is
+# left while it sleeps the whole interval still names 3, so the case reads the pauses that the script slept beside the
+# notice. The run is in progress at each read.
 fresh "an interval longer than what is left of the wait"
 runs example/alpha "$(running 101 "$c1")" "$(ended 102 push main "$c2" success)"
 runs example/alpha "$(running 101 "$c1")" "$(ended 102 push main "$c2" success)"
 runs example/alpha "$(running 101 "$c1")" "$(ended 102 push main "$c2" success)"
 compared example/alpha "$c2" ahead
 one_green example/beta 201 "$cb"
-pick --wait 3 --every 2
+pick_unslept --wait 3 --every 2
 ends 0 "alpha=$c2
 beta=$cb"
 logged 101 "after 3 seconds"
+[ "$(cat "$tmp/pauses")" = "[2, 1]" ] || fail "$name: the script slept $(cat "$tmp/pauses"), where [2, 1] was due"
 
 # --every 0 reads without a pause, and without an end while a run is in progress. The case writes no answer, so a script
 # that takes the value and reads fails by its exit status.

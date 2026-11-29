@@ -258,6 +258,8 @@ python3 "$check" prose "$tmp/prose/pass.md" >/dev/null || fail "prose refused a 
   echo 'An api_key account.'
   echo 'A span that wraps `git status;'
   echo 'worktree list` and then; a semicolon after the close.'
+  echo 'A line; that opens a span `git'
+  echo 'log` and ends.'
 } > "$tmp/prose/fail.md"
 out=$(python3 "$check" prose "$tmp/prose/fail.md" 2>&1) && fail "prose passed a page that breaks the rules"
 echo "$out" | grep -q 'fail.md:1: semicolon:' || fail "prose did not report the semicolon of line 1: $out"
@@ -267,6 +269,7 @@ echo "$out" | grep -q 'fail.md:4: dash:' || fail "prose did not report the en-da
 echo "$out" | grep -q 'fail.md:5: api_key:' || fail "prose did not report the bare api_key of line 5: $out"
 echo "$out" | grep -q 'fail.md:7: semicolon:' || fail "prose did not report the semicolon behind a wrapped span: $out"
 echo "$out" | grep -q 'fail.md:6:' && fail "prose reported the line that opens a wrapped span: $out"
+echo "$out" | grep -q 'fail.md:8: semicolon:' || fail "prose did not report the semicolon ahead of a wrapped span: $out"
 # A word from each of the two vocabulary patterns, a working document's word and a shape letter. The code span that
 # exempts such a word is pass.md's `task`.
 echo 'The task is named here.' > "$tmp/prose/word.md"
