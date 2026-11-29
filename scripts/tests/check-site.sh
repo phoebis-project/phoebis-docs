@@ -170,7 +170,9 @@ echo '<a href="mailto:reader@example.com">write</a>' > "$tmp/mail-site/index.htm
 out=$(python3 "$check" links "$tmp/mail-site" 2>&1) \
   || fail "a mail address was read as a link into the site: $out"
 
-# A link written with the site's own address is a link into the site in another spelling, so it has to resolve.
+# A link written with the site's own address is a link into the site in another spelling, so it has to resolve. A
+# browser resolves the dot segments of a path ahead of its request, so a path whose dot segments lead into the prefix is
+# one too.
 mkdir -p "$tmp/own-address-site/installation"
 : > "$tmp/own-address-site/installation/index.html"
 echo '<a href="https://docs.example/manual/installation/">ok</a>' > "$tmp/own-address-site/index.html"
@@ -180,6 +182,7 @@ echo '<a href="https://docs.example/manual/missing/">gone</a>' >> "$tmp/own-addr
 echo '<a href="http://docs.example/manual/missing-http/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="//docs.example/manual/missing-no-scheme/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="https://docs.example:443/manual/missing-port/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="https://docs.example/other/../manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 out=$(python3 "$check" links "$tmp/own-address-site" 2>&1) \
   && fail "a link at the site's own address to a missing page passed"
 echo "$out" | grep -q "index.html: https://docs.example/manual/missing/ resolves to nothing" \
@@ -190,10 +193,14 @@ echo "$out" | grep -q "index.html: //docs.example/manual/missing-no-scheme/ reso
   || fail "wrong finding for a link at the site's own address with no scheme: $out"
 echo "$out" | grep -q "index.html: https://docs.example:443/manual/missing-port/ resolves to nothing" \
   || fail "wrong finding for a link at the site's own address with its scheme's own port: $out"
+echo "$out" | grep -qF "index.html: https://docs.example/other/../manual/missing/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address whose dot segments lead into the prefix: $out"
 
-# Another site can share the host under another first segment, and its pages are no files of this site.
+# Another site can share the host under another first segment, and its pages are no files of this site, also where the
+# path reaches that segment through dot segments behind the prefix.
 mkdir -p "$tmp/sibling-site"
 echo '<a href="https://docs.example/other/page/">ok</a>' > "$tmp/sibling-site/index.html"
+echo '<a href="https://docs.example/manual/../other/page/">ok</a>' >> "$tmp/sibling-site/index.html"
 out=$(python3 "$check" links "$tmp/sibling-site" 2>&1) \
   || fail "a link at the site's host under another first segment was refused: $out"
 

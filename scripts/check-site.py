@@ -80,8 +80,19 @@ def site_address(config: pathlib.Path) -> Address | None:
 
 
 def below_prefix(path, own):
-    """The segments of an unquoted path below the site's prefix, or None where the path does not start with it."""
-    segments = path.lstrip("/").split("/")
+    """The segments of an unquoted path below the site's prefix, or None where the path does not start with it. The
+    `.` and `..` segments resolve first, as a browser resolves them ahead of its request (RFC 3986, section 5.2.4): a
+    `.` drops, and a `..` takes off the segment ahead of it and stops at the root."""
+    written = path.lstrip("/").split("/")
+    segments = []
+    for segment in written:
+        if segment == "..":
+            segments[-1:] = []
+        elif segment != ".":
+            segments.append(segment)
+    if written[-1] in (".", ".."):
+        # A dot segment at the end names its folder, as a trailing slash does.
+        segments.append("")
     if tuple(segments[: len(own.prefix)]) == own.prefix:
         return segments[len(own.prefix) :]
     return None
