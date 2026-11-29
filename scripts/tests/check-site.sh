@@ -156,9 +156,10 @@ echo "$out" | grep -qF 'app.js: fonts.gstatic.com' \
   || fail "links did not report the font host of a script file: $out"
 
 # A browser reads a scheme in each case of its letters, and a value that starts with `//` takes the page's scheme and
-# names a host of its own.
+# names a host of its own. A host of another name stays another host under the site's own path prefix.
 mkdir -p "$tmp/other-host-site"
 echo '<a href="HTTPS://example.com/">ok</a><a href="//example.com/x">ok</a>' > "$tmp/other-host-site/index.html"
+echo '<a href="https://example.com/manual/missing/">ok</a>' >> "$tmp/other-host-site/index.html"
 out=$(python3 "$check" links "$tmp/other-host-site" 2>&1) \
   || fail "a link to another host was read as a link into the site: $out"
 
@@ -178,6 +179,7 @@ python3 "$check" links "$tmp/own-address-site" >/dev/null \
 echo '<a href="https://docs.example/manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="http://docs.example/manual/missing-http/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="//docs.example/manual/missing-no-scheme/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="https://docs.example:443/manual/missing-port/">gone</a>' >> "$tmp/own-address-site/index.html"
 out=$(python3 "$check" links "$tmp/own-address-site" 2>&1) \
   && fail "a link at the site's own address to a missing page passed"
 echo "$out" | grep -q "index.html: https://docs.example/manual/missing/ resolves to nothing" \
@@ -186,6 +188,8 @@ echo "$out" | grep -q "index.html: http://docs.example/manual/missing-http/ reso
   || fail "wrong finding for a link at the site's own address under http: $out"
 echo "$out" | grep -q "index.html: //docs.example/manual/missing-no-scheme/ resolves to nothing" \
   || fail "wrong finding for a link at the site's own address with no scheme: $out"
+echo "$out" | grep -q "index.html: https://docs.example:443/manual/missing-port/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address with its scheme's own port: $out"
 
 # Another site can share the host under another first segment, and its pages are no files of this site.
 mkdir -p "$tmp/sibling-site"
