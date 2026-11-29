@@ -27,6 +27,13 @@ SITE = BUILD / "site"
 SKIPPED = frozenset({"about", "data", "http", "https", "javascript", "mailto", "tel"})
 # The port that a web scheme names where an address gives none.
 DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def explicit_port(scheme, port):
+    """The port an address names, or None where it is the scheme's own."""
+    return None if port == DEFAULT_PORTS.get(scheme) else port
+
+
 # The theme asks these two hosts for its faces, which hands Google each reader's address, unless `font = false` in
 # zensical.toml switches the request off. The strict build passes a lost or misspelled setting, so the arm reports a
 # value at either host where it skips each other host.
@@ -67,9 +74,17 @@ def site_address(config: pathlib.Path) -> Address | None:
     return Address(
         scheme=parts.scheme,
         host=parts.hostname or "",
-        port=None if parts.port == DEFAULT_PORTS.get(parts.scheme) else parts.port,
+        port=explicit_port(parts.scheme, parts.port),
         prefix=tuple(segment for segment in path.split("/") if segment),
     )
+
+
+def below_prefix(path, own):
+    """The segments of an unquoted path below the site's prefix, or None where the path does not start with it."""
+    segments = path.lstrip("/").split("/")
+    if tuple(segments[: len(own.prefix)]) == own.prefix:
+        return segments[len(own.prefix) :]
+    return None
 
 
 def link_kind(raw, own):
@@ -88,12 +103,11 @@ def link_kind(raw, own):
         return "font"
     if parts.netloc:
         scheme = parts.scheme or own.scheme
-        segments = urllib.parse.unquote(parts.path).lstrip("/").split("/")
         if (
             scheme in DEFAULT_PORTS
             and parts.hostname == own.host
-            and (None if port == DEFAULT_PORTS.get(scheme) else port) == own.port
-            and tuple(segments[: len(own.prefix)]) == own.prefix
+            and explicit_port(scheme, port) == own.port
+            and below_prefix(urllib.parse.unquote(parts.path), own) is not None
         ):
             return "site"
         return None
@@ -103,36 +117,24 @@ def link_kind(raw, own):
 
 
 class Links(html.parser.HTMLParser):
-    """The hrefs and srcs a page carries and the ids the site build gave its headings and anchors. Of another host's
-    links it keeps the ones at a font host of Google, in a list of their own, and drops the rest."""
+    """The hrefs and srcs a page carries and the ids the site build gave its headings and anchors."""
 
-    def __init__(self, own):
+    def __init__(self):
         super().__init__()
-        self.own = own
-        self.found = []
-        # A `src` fragment is the theme's light and dark switch on an image, not a place on a page, so only an
-        # `href` has its fragment checked.
-        self.hrefs = []
+        self.values = []
         self.ids = set()
-        self.font_hosts = []
 
     def handle_starttag(self, tag, attrs):
         for name, value in attrs:
             if name in ("href", "src") and value:
-                kind = link_kind(value, self.own)
-                if kind == "font":
-                    self.font_hosts.append(value)
-                elif kind == "site":
-                    self.found.append(value)
-                    if name == "href":
-                        self.hrefs.append(value)
+                self.values.append((name, value))
             if name == "id" and value:
                 self.ids.add(value)
 
 
 @functools.cache
-def parsed(page, own):
-    parser = Links(own)
+def parsed(page):
+    parser = Links()
     parser.feed(page.read_text(encoding="utf-8"))
     return parser
 
@@ -152,10 +154,10 @@ def target_of(site, own, page, raw):
         # A root-relative link must carry the prefix site_url publishes this site under. A browser resolves
         # it against the host root, not against site/, so a link missing the prefix is dangling regardless
         # of whether some other path happens to exist under site/.
-        segments = path.lstrip("/").split("/")
-        if tuple(segments[: len(own.prefix)]) != own.prefix:
+        rest = below_prefix(path, own)
+        if rest is None:
             return None
-        target = site / "/".join(segments[len(own.prefix) :])
+        target = site / "/".join(rest)
     else:
         target = page.parent / path
     target = target.resolve()
@@ -182,7 +184,7 @@ def fragment_missing_from(site, own, page, raw):
     # A link that lands nowhere is the path check's finding, and an image or a file other than a page has no ids.
     if target is None or target.suffix != ".html":
         return None
-    return None if fragment in parsed(target, own).ids else target
+    return None if fragment in parsed(target).ids else target
 
 
 def check_links(site, own):
@@ -201,17 +203,22 @@ def check_links(site, own):
         findings += 1
 
     for page in pages:
-        parser = parsed(page, own)
-        for raw in parser.font_hosts:
-            report(page, raw, "names a font host of Google")
-            named.add(page)
-        for raw in parser.found:
-            if not resolves(site, own, page, raw):
+        parser = parsed(page)
+        kinds = [(name, raw, link_kind(raw, own)) for name, raw in parser.values]
+        for _, raw, kind in kinds:
+            if kind == "font":
+                report(page, raw, "names a font host of Google")
+                named.add(page)
+        for _, raw, kind in kinds:
+            if kind == "site" and not resolves(site, own, page, raw):
                 report(page, raw, "resolves to nothing")
-        for raw in parser.hrefs:
-            target = fragment_missing_from(site, own, page, raw)
-            if target is not None:
-                report(page, raw, f"names no heading or anchor in {target.relative_to(site)}")
+        for name, raw, kind in kinds:
+            # A `src` fragment is the theme's light and dark switch on an image, not a place on a page, so only an
+            # `href` has its fragment checked.
+            if kind == "site" and name == "href":
+                target = fragment_missing_from(site, own, page, raw)
+                if target is not None:
+                    report(page, raw, f"names no heading or anchor in {target.relative_to(site)}")
     # A browser reads a style sheet's value against the sheet's folder, whichever page loads the sheet.
     for sheet in sorted(site.rglob("*.css")):
         for match in STYLE_LINK.finditer(sheet.read_text(encoding="utf-8")):
