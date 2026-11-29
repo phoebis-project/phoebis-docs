@@ -63,9 +63,10 @@ def read_sources(root: pathlib.Path) -> list[Source]:
             if not isinstance(entry.get(key), str):
                 raise ValueError(f"sources.toml: entry {number} holds no string under {key}")
         # The assembly joins the folder to the build tree's docs/, and a folder has to be one path segment on each
-        # system that builds the site. A `\` separates the segments of a path on Windows.
+        # system that builds the site. On Windows a `\` separates the segments of a path and a `:` ends the name of a
+        # drive, so `D:guide` names a folder on another drive, and no system takes a null character in a file name.
         folder = entry["folder"]
-        if folder in ("", ".", "..") or "/" in folder or "\\" in folder:
+        if folder in ("", ".", "..") or "/" in folder or "\\" in folder or ":" in folder or "\0" in folder:
             raise ValueError(f"sources.toml: entry {number} names the folder {folder!r}, which is not one path segment")
         sources.append(Source._make(entry[key] for key in Source._fields))
     return sources
