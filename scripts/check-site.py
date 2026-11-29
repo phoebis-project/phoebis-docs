@@ -255,6 +255,7 @@ def check_links(site, own):
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+BACKTICK_RUN = re.compile(r"`+")
 HTML_COMMENT = re.compile(r"<!--.*?-->")
 DASHES = ("—", "–")
 # The words of a working document that a reference page does not use. "commit", "lane", "plan" and "review" have a
@@ -289,7 +290,7 @@ def check_prose(files):
             findings += 1
             continue
         shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
-        fence, spanned = None, False
+        fence, spanned = None, None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             marker = FENCE.match(line)
             if fence is not None:
@@ -301,7 +302,7 @@ def check_prose(files):
                 continue
             if marker or not line.strip():
                 # A code span never crosses a paragraph, so a backtick left open ends at a blank line or a fence.
-                spanned = False
+                spanned = None
             if marker:
                 fence = marker.group(1)
                 continue
@@ -310,15 +311,19 @@ def check_prose(files):
                 findings += 1
             text = line
             if spanned:
-                # The previous line opened a span: the text up to its closing backtick is code.
-                closing = text.find("`")
-                spanned = closing < 0
-                text = "" if spanned else text[closing + 1 :]
+                # The previous line opened a span, and only a backtick run of the opening run's length closes it, so
+                # the text up to that run is code.
+                closing = next((run for run in BACKTICK_RUN.finditer(text) if run.group() == spanned), None)
+                if closing is None:
+                    text = ""
+                else:
+                    text, spanned = text[closing.end() :], None
             text = CODE_SPAN.sub("", text)
-            if text.count("`") % 2:
-                # An odd backtick count opens a span that wraps onto the next line.
-                text = text[: text.rfind("`")]
-                spanned = True
+            opening = BACKTICK_RUN.search(text)
+            if opening:
+                # A backtick run that no run of its length closes on the line opens a span that wraps onto the next
+                # line.
+                text, spanned = text[: opening.start()], opening.group()
             text = HTML_COMMENT.sub("", text)
             hits = (
                 ("semicolon", ";" in text),
