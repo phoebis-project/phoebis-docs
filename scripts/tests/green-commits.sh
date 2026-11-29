@@ -311,17 +311,18 @@ ends 1 ""
 logged example/beta "$cb"
 
 # A wait ends where --wait puts it, so the last sleep takes what is left of the wait, and the notice of the run that
-# the script passes over names the seconds it slept. The wait here leaves one second for an interval of two, so a
-# script that sleeps the whole interval sleeps past the wait and names 2 seconds. The run is in progress at both reads.
+# the script passes over names the seconds it slept. The wait here leaves one second for the second interval of two, so
+# a script that sleeps the whole interval sleeps past the wait and names 4 seconds. The run is in progress at each read.
 fresh "an interval longer than what is left of the wait"
+runs example/alpha "$(running 101 "$c1")" "$(ended 102 push main "$c2" success)"
 runs example/alpha "$(running 101 "$c1")" "$(ended 102 push main "$c2" success)"
 runs example/alpha "$(running 101 "$c1")" "$(ended 102 push main "$c2" success)"
 compared example/alpha "$c2" ahead
 one_green example/beta 201 "$cb"
-pick --wait 1 --every 2
+pick --wait 3 --every 2
 ends 0 "alpha=$c2
 beta=$cb"
-logged 101 "after 1 seconds"
+logged 101 "after 3 seconds"
 
 # --every 0 reads without a pause, and without an end while a run is in progress. The case writes no answer, so a script
 # that takes the value and reads fails by its exit status.
