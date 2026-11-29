@@ -156,6 +156,9 @@ def target_of(site, own, page, raw):
     containment test reads it against a resolved target."""
     parts = urllib.parse.urlsplit(raw)
     path = urllib.parse.unquote(parts.path)
+    if "\0" in path:
+        # No file name holds a null character, and the filesystem refuses one with a ValueError.
+        return None
     if not path:
         if not parts.netloc:
             return page

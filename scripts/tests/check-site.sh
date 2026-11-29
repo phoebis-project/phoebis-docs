@@ -217,6 +217,14 @@ mkdir -p "$tmp/about-site"
 echo '<iframe src="about:blank"></iframe>' > "$tmp/about-site/index.html"
 out=$(python3 "$check" links "$tmp/about-site" 2>&1) || fail "about:blank was read as a link into the site: $out"
 
+# A `%00` decodes to a null character, which no file name holds and which the filesystem refuses. A check that hands it
+# on ends its walk in a traceback, with no finding line and no read of the later links.
+mkdir -p "$tmp/null-site"
+echo '<a href="/manual/a%00b/">gone</a>' > "$tmp/null-site/index.html"
+out=$(python3 "$check" links "$tmp/null-site" 2>&1) && fail "a link whose path holds a null character passed"
+echo "$out" | grep -qF "index.html: /manual/a%00b/ resolves to nothing" \
+  || fail "wrong finding for a link whose path holds a null character: $out"
+
 # The prose rules: each rule fires outside a code span and a fenced block and stays quiet inside them, a fence
 # closes only on its own character and length, and a span wrapped across two lines is code on both.
 mkdir -p "$tmp/prose"
