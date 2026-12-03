@@ -201,6 +201,7 @@ echo '<a href="https://docs.example:443/manual/missing-port/">gone</a>' >> "$tmp
 echo '<a href="https://docs.example/other/../manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="http://docs.example:80/manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="https://docs.example/../manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="https://docs.example/./manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 out=$(python3 "$check" links "$tmp/own-address-site" 2>&1) \
   && fail "a link at the site's own address to a missing page passed"
 echo "$out" | grep -q "index.html: https://docs.example/manual/missing/ resolves to nothing" \
@@ -217,6 +218,8 @@ echo "$out" | grep -q "index.html: http://docs.example:80/manual/missing/ resolv
   || fail "wrong finding for a link at the site's own address under http with the port 80: $out"
 echo "$out" | grep -qF "index.html: https://docs.example/../manual/missing/ resolves to nothing" \
   || fail "wrong finding for a link at the site's own address with a dot segment above the root: $out"
+echo "$out" | grep -qF "index.html: https://docs.example/./manual/missing/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address with a single-dot segment ahead of the prefix: $out"
 
 # Another site can share the host under another first segment, and its pages are no files of this site, also where the
 # path reaches that segment through dot segments behind the prefix. An escaped slash separates nothing, so the address
