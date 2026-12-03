@@ -342,7 +342,7 @@ out=$(python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-root-site" 2>&1
   || fail "a full address with no path was read as the linking page: $out"
 
 # A port that is no number is a fault of the configuration, so the check owes one line that names the file and the key.
-# A read that lets the error through ends in a traceback, which names neither.
+# A read that lets the error through ends in a traceback, whose last line names neither.
 mkdir -p "$tmp/port-word/scripts"
 cp "$here/scripts/check-site.py" "$tmp/port-word/scripts/"
 printf '[project]\nsite_url = "https://docs.example:port/manual/"\n' > "$tmp/port-word/zensical.toml"
