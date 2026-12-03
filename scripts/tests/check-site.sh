@@ -184,6 +184,7 @@ echo '<a href="//docs.example/manual/missing-no-scheme/">gone</a>' >> "$tmp/own-
 echo '<a href="https://docs.example:443/manual/missing-port/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="https://docs.example/other/../manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="http://docs.example:80/manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="https://docs.example/../manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 out=$(python3 "$check" links "$tmp/own-address-site" 2>&1) \
   && fail "a link at the site's own address to a missing page passed"
 echo "$out" | grep -q "index.html: https://docs.example/manual/missing/ resolves to nothing" \
@@ -198,6 +199,8 @@ echo "$out" | grep -qF "index.html: https://docs.example/other/../manual/missing
   || fail "wrong finding for a link at the site's own address whose dot segments lead into the prefix: $out"
 echo "$out" | grep -q "index.html: http://docs.example:80/manual/missing/ resolves to nothing" \
   || fail "wrong finding for a link at the site's own address under http with the port 80: $out"
+echo "$out" | grep -qF "index.html: https://docs.example/../manual/missing/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address with a dot segment above the root: $out"
 
 # Another site can share the host under another first segment, and its pages are no files of this site, also where the
 # path reaches that segment through dot segments behind the prefix.
@@ -228,6 +231,36 @@ echo '<a href="/manual/a%00b/">gone</a>' > "$tmp/null-site/index.html"
 out=$(python3 "$check" links "$tmp/null-site" 2>&1) && fail "a link whose path holds a null character passed"
 echo "$out" | grep -qF "index.html: /manual/a%00b/ resolves to nothing" \
   || fail "wrong finding for a link whose path holds a null character: $out"
+
+# A browser splits a path on its slashes ahead of the decode, so an escaped slash separates nothing: the server is asked
+# for one segment, and no file of the site holds a slash in its name. Each other escape decodes inside its segment.
+mkdir -p "$tmp/escaped-site/a/b" "$tmp/escaped-site/a b"
+: > "$tmp/escaped-site/a/b/index.html"
+: > "$tmp/escaped-site/a b/index.html"
+echo '<a href="/manual/a%20b/">ok</a><a href="a%20b/">ok</a>' > "$tmp/escaped-site/index.html"
+python3 "$check" links "$tmp/escaped-site" >/dev/null || fail "a link whose segment holds an escaped space was refused"
+# A dot segment resolves ahead of the request, so it takes the segment with the escaped slash off the path.
+echo '<a href="a%2Fb/../a%20b/">ok</a>' >> "$tmp/escaped-site/index.html"
+python3 "$check" links "$tmp/escaped-site" >/dev/null \
+  || fail "a relative link whose escaped slash a dot segment removes was refused"
+echo '<a href="/manual/a%2Fb/">gone</a><a href="a%2Fb/">gone</a>' >> "$tmp/escaped-site/index.html"
+echo '<a href="https://docs.example/manual/a%2Fb/">gone</a>' >> "$tmp/escaped-site/index.html"
+out=$(python3 "$check" links "$tmp/escaped-site" 2>&1) && fail "a link whose segment holds an escaped slash passed"
+echo "$out" | grep -qF "index.html: /manual/a%2Fb/ resolves to nothing" \
+  || fail "wrong finding for a root-relative link whose segment holds an escaped slash: $out"
+echo "$out" | grep -qF "index.html: a%2Fb/ resolves to nothing" \
+  || fail "wrong finding for a relative link whose segment holds an escaped slash: $out"
+echo "$out" | grep -qF "index.html: https://docs.example/manual/a%2Fb/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address whose segment holds an escaped slash: $out"
+
+# A prefix can hold an escaped slash, which is one segment for a browser. The prefix and a link are split the same way,
+# so a link under such a prefix resolves.
+mkdir -p "$tmp/escaped-prefix/scripts" "$tmp/escaped-prefix-site"
+cp "$here/scripts/check-site.py" "$tmp/escaped-prefix/scripts/"
+printf '[project]\nsite_url = "https://docs.example/a%%2Fb/"\n' > "$tmp/escaped-prefix/zensical.toml"
+echo '<a href="/a%2Fb/">ok</a>' > "$tmp/escaped-prefix-site/index.html"
+python3 "$tmp/escaped-prefix/scripts/check-site.py" links "$tmp/escaped-prefix-site" >/dev/null \
+  || fail "a root-relative link under a prefix that holds an escaped slash was refused"
 
 # The prose rules: each rule fires outside a code span and a fenced block and stays quiet inside them, a fence
 # closes only on its own character and length, and a span wrapped across two lines is code on both.
@@ -340,6 +373,11 @@ echo '<h1 id="intro">Intro</h1>' > "$tmp/bare-root-site/index.html"
 echo '<a href="https://docs.example#intro">home</a>' > "$tmp/bare-root-site/nested/index.html"
 out=$(python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-root-site" 2>&1) \
   || fail "a full address with no path was read as the linking page: $out"
+echo '<a href="https://docs.example#missing">gone</a>' >> "$tmp/bare-root-site/nested/index.html"
+out=$(python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-root-site" 2>&1) \
+  && fail "a full address with no path whose fragment the root page lacks passed"
+echo "$out" | grep -qF "nested/index.html: https://docs.example#missing names no heading or anchor in index.html" \
+  || fail "wrong finding for a full address with no path and a missing fragment: $out"
 
 # A port that is no number is a fault of the configuration, so the check owes one line that names the file and the key.
 # A read that lets the error through ends in a traceback, whose last line names neither.

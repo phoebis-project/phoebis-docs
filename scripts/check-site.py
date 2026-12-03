@@ -77,20 +77,20 @@ def site_address(config: pathlib.Path) -> Address | None:
     except ValueError as error:
         print(f"{config.name}: site_url under [project] is no address: {error}")
         return None
-    path = urllib.parse.unquote(parts.path)
     return Address(
         scheme=parts.scheme,
         host=parts.hostname or "",
         port=explicit_port(parts.scheme, port),
-        prefix=tuple(segment for segment in path.split("/") if segment),
+        prefix=tuple(urllib.parse.unquote(segment) for segment in parts.path.split("/") if segment),
     )
 
 
 def below_prefix(path, own):
-    """The segments of an unquoted path below the site's prefix, or None where the path does not start with it. The
-    `.` and `..` segments resolve first, as a browser resolves them ahead of its request (RFC 3986, section 5.2.4): a
-    `.` drops, and a `..` takes off the segment ahead of it and stops at the root."""
-    written = path.lstrip("/").split("/")
+    """The decoded segments of a raw path below the site's prefix, or None where the path does not start with it. The
+    path is split on its slashes ahead of the decode, as a browser splits it, so an escaped slash separates nothing and
+    stays inside its segment. The `.` and `..` segments resolve next, as a browser resolves them ahead of its request
+    (RFC 3986, section 5.2.4): a `.` drops, and a `..` takes off the segment ahead of it and stops at the root."""
+    written = [urllib.parse.unquote(segment) for segment in path.lstrip("/").split("/")]
     segments = []
     for segment in written:
         if segment == "..":
@@ -125,7 +125,7 @@ def link_kind(raw, own):
             scheme in DEFAULT_PORTS
             and parts.hostname == own.host
             and explicit_port(scheme, port) == own.port
-            and below_prefix(urllib.parse.unquote(parts.path), own) is not None
+            and below_prefix(parts.path, own) is not None
         ):
             return "site"
         return None
@@ -158,12 +158,13 @@ def parsed(page):
 
 
 def target_of(site, own, page, raw):
-    """The file a link lands on, a directory read as its `index.html` and a link without a path as `page`
-    itself unless it names a host, or None when the link resolves to nothing. `site` arrives resolved, since the
-    containment test reads it against a resolved target."""
+    """The file a link lands on, a directory read as its `index.html` and a link without a path as `page` itself unless
+    it names a host, or None when the link resolves to nothing. A path is split on its slashes ahead of the decode, and
+    a segment that holds a slash behind its decode names no file. `site` arrives resolved, since the containment test
+    reads it against a resolved target."""
     parts = urllib.parse.urlsplit(raw)
-    path = urllib.parse.unquote(parts.path)
-    if "\0" in path:
+    path = parts.path
+    if "\0" in urllib.parse.unquote(path):
         # No file name holds a null character, and the filesystem refuses one with a ValueError.
         return None
     if not path:
@@ -178,9 +179,22 @@ def target_of(site, own, page, raw):
         rest = below_prefix(path, own)
         if rest is None:
             return None
+        if any("/" in segment for segment in rest):
+            # No file name holds a slash, and the join would read such a segment as two.
+            return None
         target = site / "/".join(rest)
     else:
-        target = page.parent / path
+        # The dot segments resolve ahead of the slash test, as below_prefix resolves them, so a `..` can take a
+        # segment with an escaped slash off the path. A leading `..` stays for the join and for resolve.
+        segments = []
+        for segment in (urllib.parse.unquote(part) for part in path.split("/")):
+            if segment == ".." and segments and segments[-1] != "..":
+                segments.pop()
+            elif segment != ".":
+                segments.append(segment)
+        if any("/" in segment for segment in segments):
+            return None
+        target = page.parent.joinpath(*segments)
     target = target.resolve()
     if not target.is_relative_to(site):
         return None
