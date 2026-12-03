@@ -204,7 +204,7 @@ echo "$out" | grep -qF "index.html: https://docs.example/../manual/missing/ reso
 
 # Another site can share the host under another first segment, and its pages are no files of this site, also where the
 # path reaches that segment through dot segments behind the prefix. An escaped slash separates nothing, so the address
-# whose dot segments stand between escaped slashes names a page outside the site.
+# whose `..` stands between two escaped slashes names a page outside the site.
 mkdir -p "$tmp/sibling-site"
 echo '<a href="https://docs.example/other/page/">ok</a>' > "$tmp/sibling-site/index.html"
 echo '<a href="https://docs.example/manual/../other/page/">ok</a>' >> "$tmp/sibling-site/index.html"
