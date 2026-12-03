@@ -198,6 +198,10 @@ def target_of(site, own, page, raw):
         segments = resolve_dots(urllib.parse.unquote(part) for part in path.split("/"))
         if any("/" in segment for segment in segments):
             return None
+        # A link that climbs above the site's root names a page outside the site, also where its path comes back in by
+        # the name of the build's folder.
+        if segments.count("..") > len(page.parent.relative_to(site).parts):
+            return None
         target = page.parent.joinpath(*segments)
     target = target.resolve()
     if not target.is_relative_to(site):

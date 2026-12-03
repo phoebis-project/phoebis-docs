@@ -60,12 +60,17 @@ echo '<a href="/manual/x/index.html">gone</a>' > "$tmp/missing-dir-site/index.ht
 out=$(python3 "$check" links "$tmp/missing-dir-site" 2>&1) && fail "a link into a missing directory passed"
 echo "$out" | grep -q "index.html: /manual/x/index.html resolves to nothing" || fail "wrong finding for missing directory: $out"
 
-# A relative link must not be allowed to climb out of site/ onto the repository tree.
+# A relative link must not be allowed to climb out of site/ onto the repository tree. A browser resolves a link against
+# the site's address, so a link that climbs above the root names another site's page, also where it comes back in by
+# the name of the build's folder.
 mkdir -p "$tmp/escape/site"
 echo '# Outside the site' > "$tmp/escape/README.md"
 echo '<a href="../README.md">gone</a>' > "$tmp/escape/site/index.html"
+echo '<a href="../site/">gone</a>' >> "$tmp/escape/site/index.html"
 out=$(python3 "$check" links "$tmp/escape/site" 2>&1) && fail "a relative link escaping site/ passed"
 echo "$out" | grep -q "index.html: ../README.md resolves to nothing" || fail "wrong finding for escaping link: $out"
+echo "$out" | grep -qF "index.html: ../site/ resolves to nothing" \
+  || fail "wrong finding for a link that climbs out of the site and comes back in by the folder's name: $out"
 
 # A fragment is read against the ids of the page it lands on: the linked page's for `other/#x`, its own for `#x`.
 mkdir -p "$tmp/fragment-site/other"
