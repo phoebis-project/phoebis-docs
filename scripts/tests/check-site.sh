@@ -72,6 +72,17 @@ echo "$out" | grep -q "index.html: ../README.md resolves to nothing" || fail "wr
 echo "$out" | grep -qF "index.html: ../site/ resolves to nothing" \
   || fail "wrong finding for a link that climbs out of the site and comes back in by the folder's name: $out"
 
+# A path that ends with a slash or a dot segment names a folder, and a static host serves no page there where a regular
+# file holds the folder's name. The first site's link to assets/a.png is the side that passes.
+mkdir -p "$tmp/folder-link-site/assets"
+: > "$tmp/folder-link-site/assets/a.png"
+echo '<a href="assets/a.png/">gone</a><a href="assets/a.png/x/..">gone</a>' > "$tmp/folder-link-site/index.html"
+out=$(python3 "$check" links "$tmp/folder-link-site" 2>&1) && fail "a link that names a folder passed on a regular file"
+echo "$out" | grep -qF "index.html: assets/a.png/ resolves to nothing" \
+  || fail "wrong finding for a link whose path ends with a slash on a regular file: $out"
+echo "$out" | grep -qF "index.html: assets/a.png/x/.. resolves to nothing" \
+  || fail "wrong finding for a link whose path ends with a dot segment on a regular file: $out"
+
 # A fragment is read against the ids of the page it lands on: the linked page's for `other/#x`, its own for `#x`.
 mkdir -p "$tmp/fragment-site/other"
 echo '<h3 id="here">here</h3><a href="other/#there">ok</a><a href="#here">ok</a>' > "$tmp/fragment-site/index.html"

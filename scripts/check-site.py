@@ -167,10 +167,10 @@ def parsed(page):
 
 
 def target_of(site, own, page, raw):
-    """The file a link lands on, a directory read as its `index.html` and a link without a path as `page` itself unless
-    it names a host, or None when the link resolves to nothing. A path is split on its slashes ahead of the decode, and
-    a segment that holds a slash behind its decode names no file. `site` arrives resolved, since the containment test
-    reads it against a resolved target."""
+    """The file a link lands on, a directory read as its `index.html`, a link without a path as `page` itself unless it
+    names a host and a path that names a folder never as a regular file, or None when the link resolves to nothing. A
+    path is split on its slashes ahead of the decode, and a segment that holds a slash behind its decode names no file.
+    `site` arrives resolved, since the containment test reads it against a resolved target."""
     parts = urllib.parse.urlsplit(raw)
     path = parts.path
     if "\0" in urllib.parse.unquote(path):
@@ -181,6 +181,8 @@ def target_of(site, own, page, raw):
             return page
         # A full address with no path names the host's root, where a bare fragment names the page itself.
         path = "/"
+    # A path that ends with a slash or a dot segment names a folder, and a host serves no regular file under it.
+    folder = urllib.parse.unquote(path.split("/")[-1]) in ("", ".", "..")
     if path.startswith("/"):
         # A root-relative link must carry the prefix site_url publishes this site under. A browser resolves
         # it against the host root, not against site/, so a link missing the prefix is dangling regardless
@@ -207,7 +209,7 @@ def target_of(site, own, page, raw):
     if not target.is_relative_to(site):
         return None
     if target.is_file():
-        return target
+        return None if folder else target
     if target.is_dir() and (target / "index.html").is_file():
         return target / "index.html"
     return None
