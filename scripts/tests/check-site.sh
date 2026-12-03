@@ -3,8 +3,8 @@
 # shellcheck disable=SC2016
 # The two checks have to fail on what they exist to catch: a dangling link, a fragment its page lacks and prose that
 # breaks a rule, on a page of a product's folder as on one at the tree's top. Each case runs against a throwaway tree,
-# never the real site. The script reads the site's path prefix from the configuration of its own repository, so the
-# cases run a copy of it inside a throwaway repository that holds one.
+# never the real site. The script reads the site's scheme, host, port and path prefix from the configuration of its own
+# repository, so the cases run a copy of it inside a throwaway repository that holds one.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -14,7 +14,7 @@ fail() { echo "FAIL $1" >&2; exit 1; }
 
 mkdir -p "$tmp/repo/scripts"
 cp "$here/scripts/check-site.py" "$tmp/repo/scripts/"
-printf '[project]\nsite_url = "https://docs.example/manual/"\n' > "$tmp/repo/zensical.toml"
+printf '[project]\nsite_url = "https://docs.example:443/manual/"\n' > "$tmp/repo/zensical.toml"
 check="$tmp/repo/scripts/check-site.py"
 
 mkdir -p "$tmp/site/good" "$tmp/site/assets"
@@ -183,6 +183,7 @@ echo '<a href="http://docs.example/manual/missing-http/">gone</a>' >> "$tmp/own-
 echo '<a href="//docs.example/manual/missing-no-scheme/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="https://docs.example:443/manual/missing-port/">gone</a>' >> "$tmp/own-address-site/index.html"
 echo '<a href="https://docs.example/other/../manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
+echo '<a href="http://docs.example:80/manual/missing/">gone</a>' >> "$tmp/own-address-site/index.html"
 out=$(python3 "$check" links "$tmp/own-address-site" 2>&1) \
   && fail "a link at the site's own address to a missing page passed"
 echo "$out" | grep -q "index.html: https://docs.example/manual/missing/ resolves to nothing" \
@@ -195,6 +196,8 @@ echo "$out" | grep -q "index.html: https://docs.example:443/manual/missing-port/
   || fail "wrong finding for a link at the site's own address with its scheme's own port: $out"
 echo "$out" | grep -qF "index.html: https://docs.example/other/../manual/missing/ resolves to nothing" \
   || fail "wrong finding for a link at the site's own address whose dot segments lead into the prefix: $out"
+echo "$out" | grep -q "index.html: http://docs.example:80/manual/missing/ resolves to nothing" \
+  || fail "wrong finding for a link at the site's own address under http with the port 80: $out"
 
 # Another site can share the host under another first segment, and its pages are no files of this site, also where the
 # path reaches that segment through dot segments behind the prefix.
@@ -205,10 +208,11 @@ out=$(python3 "$check" links "$tmp/sibling-site" 2>&1) \
   || fail "a link at the site's host under another first segment was refused: $out"
 
 # Another server can answer on the site's host, under another port or another scheme, and its pages are no files of
-# this site.
+# this site. A port that is another scheme's own, such as 80 under https, is another port too.
 mkdir -p "$tmp/other-server-site"
 echo '<a href="https://docs.example:8443/manual/missing/">ok</a>' > "$tmp/other-server-site/index.html"
 echo '<a href="ftp://docs.example/manual/missing/">ok</a>' >> "$tmp/other-server-site/index.html"
+echo '<a href="https://docs.example:80/manual/missing/">ok</a>' >> "$tmp/other-server-site/index.html"
 out=$(python3 "$check" links "$tmp/other-server-site" 2>&1) \
   || fail "a link at the site's host under another port or scheme was refused: $out"
 
@@ -336,5 +340,39 @@ echo '<h1 id="intro">Intro</h1>' > "$tmp/bare-root-site/index.html"
 echo '<a href="https://docs.example#intro">home</a>' > "$tmp/bare-root-site/nested/index.html"
 out=$(python3 "$tmp/bare/scripts/check-site.py" links "$tmp/bare-root-site" 2>&1) \
   || fail "a full address with no path was read as the linking page: $out"
+
+# A port that is no number is a fault of the configuration, so the check owes one line that names the file and the key.
+# A read that lets the error through ends in a traceback, which names neither.
+mkdir -p "$tmp/port-word/scripts"
+cp "$here/scripts/check-site.py" "$tmp/port-word/scripts/"
+printf '[project]\nsite_url = "https://docs.example:port/manual/"\n' > "$tmp/port-word/zensical.toml"
+status=0
+out=$(python3 "$tmp/port-word/scripts/check-site.py" links "$tmp/prefixed-site" 2>&1) || status=$?
+[ "$status" = 1 ] || fail "links answered $status under a site_url whose port is no number: $out"
+[ "$(printf '%s\n' "$out" | wc -l)" = 1 ] || fail "links printed more than one line for a port that is no number: $out"
+echo "$out" | grep -q 'zensical.toml.*site_url' || fail "the line for a port that is no number names no site_url: $out"
+
+# An address that cannot be split, such as one with an unclosed bracket, is a fault of the configuration too, and the
+# check owes the same one line for it.
+mkdir -p "$tmp/bracket/scripts"
+cp "$here/scripts/check-site.py" "$tmp/bracket/scripts/"
+printf '[project]\nsite_url = "https://[docs.example/manual/"\n' > "$tmp/bracket/zensical.toml"
+status=0
+out=$(python3 "$tmp/bracket/scripts/check-site.py" links "$tmp/prefixed-site" 2>&1) || status=$?
+[ "$status" = 1 ] || fail "links answered $status under a site_url that cannot be split: $out"
+[ "$(printf '%s\n' "$out" | wc -l)" = 1 ] \
+  || fail "links printed more than one line for a site_url that cannot be split: $out"
+echo "$out" | grep -q 'zensical.toml.*site_url' \
+  || fail "the line for a site_url that cannot be split names no site_url: $out"
+
+# A site can publish under a port that is not its scheme's own, and a link at that port is a link into the site.
+mkdir -p "$tmp/port/scripts" "$tmp/port-site"
+cp "$here/scripts/check-site.py" "$tmp/port/scripts/"
+printf '[project]\nsite_url = "https://docs.example:8443/manual/"\n' > "$tmp/port/zensical.toml"
+echo '<a href="https://docs.example:8443/manual/missing/">gone</a>' > "$tmp/port-site/index.html"
+out=$(python3 "$tmp/port/scripts/check-site.py" links "$tmp/port-site" 2>&1) \
+  && fail "a dangling link at the port of the site's own address passed"
+echo "$out" | grep -q "index.html: https://docs.example:8443/manual/missing/ resolves to nothing" \
+  || fail "wrong finding for a link at the port of the site's own address: $out"
 
 echo "check-site: ok"

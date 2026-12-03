@@ -4,9 +4,11 @@
 `links` walks the built site for an internal link or image that resolves to nothing, for a link whose fragment names no
 heading or anchor on the page it lands on, and for a style sheet's `url()` or quoted `@import` that resolves to nothing.
 It also reports each file of the site that names one of Google's two font hosts, in a link or elsewhere in its text. A
-root-relative link carries the path that `site_url` in the repository's zensical.toml publishes the site under. `prose`
-holds the mechanical content rules of the site's prose, over each file it is given and each Markdown file at each depth
-of a folder it is given.
+root-relative link carries the path that `site_url` in the repository's zensical.toml publishes the site under, and a
+value that names a host is a link into the site where its scheme is `http`, `https` or none and its host, its port and
+its path prefix are those of `site_url`, a written port that is its scheme's own counting as none. `prose` holds the
+mechanical content rules of the site's prose, over each file it is given and each Markdown file at each depth of a
+folder it is given.
 """
 import functools
 import html.parser
@@ -69,12 +71,17 @@ def site_address(config: pathlib.Path) -> Address | None:
     if not url:
         print(f"{config.name}: no site_url under [project]")
         return None
-    parts = urllib.parse.urlsplit(url)
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError as error:
+        print(f"{config.name}: site_url under [project] is no address: {error}")
+        return None
     path = urllib.parse.unquote(parts.path)
     return Address(
         scheme=parts.scheme,
         host=parts.hostname or "",
-        port=explicit_port(parts.scheme, parts.port),
+        port=explicit_port(parts.scheme, port),
         prefix=tuple(segment for segment in path.split("/") if segment),
     )
 
