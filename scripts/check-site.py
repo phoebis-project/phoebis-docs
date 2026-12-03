@@ -116,9 +116,9 @@ def below_prefix(path, own):
 
 def link_kind(raw, own):
     """The kind of a page's or a style sheet's value: "font" at a font host of Google, None for another host's value
-    that the check skips and "site" for one that has to resolve. The scheme and the host are read as a browser reads
-    them, and a value that names a host is another host's unless its scheme is `http`, `https` or none and its host,
-    its port and its path prefix are the site's own."""
+    that the check skips and "site" for one that has to resolve. A scheme reads the same in upper and in lower case, the
+    name behind a leading `//` is a host, and a value that names a host is another host's unless its scheme is `http`,
+    `https` or none and its host, its port and its path prefix are the site's own."""
     try:
         parts = urllib.parse.urlsplit(raw)
         port = parts.port
