@@ -203,10 +203,12 @@ echo "$out" | grep -qF "index.html: https://docs.example/../manual/missing/ reso
   || fail "wrong finding for a link at the site's own address with a dot segment above the root: $out"
 
 # Another site can share the host under another first segment, and its pages are no files of this site, also where the
-# path reaches that segment through dot segments behind the prefix.
+# path reaches that segment through dot segments behind the prefix. An escaped slash separates nothing, so the address
+# whose dot segments stand between escaped slashes names a page outside the site.
 mkdir -p "$tmp/sibling-site"
 echo '<a href="https://docs.example/other/page/">ok</a>' > "$tmp/sibling-site/index.html"
 echo '<a href="https://docs.example/manual/../other/page/">ok</a>' >> "$tmp/sibling-site/index.html"
+echo '<a href="https://docs.example/other%2F..%2Fmanual/missing/">ok</a>' >> "$tmp/sibling-site/index.html"
 out=$(python3 "$check" links "$tmp/sibling-site" 2>&1) \
   || fail "a link at the site's host under another first segment was refused: $out"
 
