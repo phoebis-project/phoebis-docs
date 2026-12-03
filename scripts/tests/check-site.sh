@@ -23,7 +23,9 @@ cat > "$tmp/site/index.html" <<'HTML'
 <h1 id="top">top</h1><a href="good/">ok</a><a href="#top">ok</a><a href="https://example.com/x">ok</a>
 <img src="assets/a.png#only-light"><img src="assets/a.png#only-dark">
 HTML
-echo '<a href="../">ok</a><a href="/manual/assets/a.png">ok</a>' > "$tmp/site/good/index.html"
+# A leading `..` of a relative link climbs to the folder above the page. good/ holds no assets/a.png, so a check that
+# drops the `..` refuses this site.
+echo '<a href="../">ok</a><a href="/manual/assets/a.png">ok</a><a href="../assets/a.png">ok</a>' > "$tmp/site/good/index.html"
 python3 "$check" links "$tmp/site" >/dev/null || fail "a site whose links all resolve was refused"
 echo '<a href="missing/">gone</a>' >> "$tmp/site/good/index.html"
 out=$(python3 "$check" links "$tmp/site" 2>&1) && fail "a dangling link passed"

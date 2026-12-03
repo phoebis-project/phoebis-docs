@@ -12,6 +12,7 @@ folder it is given.
 """
 import functools
 import html.parser
+import itertools
 import pathlib
 import re
 import sys
@@ -85,18 +86,26 @@ def site_address(config: pathlib.Path) -> Address | None:
     )
 
 
+def resolve_dots(segments):
+    """Decoded path segments with their `.` and `..` segments resolved, as a browser resolves them ahead of its request
+    (RFC 3986, section 5.2.4): a `.` drops, and a `..` takes off the segment ahead of it. A `..` with no segment ahead
+    of it stays, so the list holds a run of leading `..` and no other `..`."""
+    resolved = []
+    for segment in segments:
+        if segment == ".." and resolved and resolved[-1] != "..":
+            resolved.pop()
+        elif segment != ".":
+            resolved.append(segment)
+    return resolved
+
+
 def below_prefix(path, own):
     """The decoded segments of a raw path below the site's prefix, or None where the path does not start with it. The
     path is split on its slashes ahead of the decode, as a browser splits it, so an escaped slash separates nothing and
-    stays inside its segment. The `.` and `..` segments resolve next, as a browser resolves them ahead of its request
-    (RFC 3986, section 5.2.4): a `.` drops, and a `..` takes off the segment ahead of it and stops at the root."""
+    stays inside its segment. The `.` and `..` segments resolve next, and a path cannot climb above its root, so the
+    run of leading `..` that resolve_dots keeps drops."""
     written = [urllib.parse.unquote(segment) for segment in path.lstrip("/").split("/")]
-    segments = []
-    for segment in written:
-        if segment == "..":
-            segments[-1:] = []
-        elif segment != ".":
-            segments.append(segment)
+    segments = list(itertools.dropwhile(lambda segment: segment == "..", resolve_dots(written)))
     if written[-1] in (".", ".."):
         # A dot segment at the end names its folder, as a trailing slash does.
         segments.append("")
@@ -184,14 +193,9 @@ def target_of(site, own, page, raw):
             return None
         target = site / "/".join(rest)
     else:
-        # The dot segments resolve ahead of the slash test, as below_prefix resolves them, so a `..` can take a
+        # The dot segments resolve ahead of the slash test, as resolve_dots resolves them, so a `..` can take a
         # segment with an escaped slash off the path. A leading `..` stays for the join and for resolve.
-        segments = []
-        for segment in (urllib.parse.unquote(part) for part in path.split("/")):
-            if segment == ".." and segments and segments[-1] != "..":
-                segments.pop()
-            elif segment != ".":
-                segments.append(segment)
+        segments = resolve_dots(urllib.parse.unquote(part) for part in path.split("/"))
         if any("/" in segment for segment in segments):
             return None
         target = page.parent.joinpath(*segments)
