@@ -102,8 +102,8 @@ def resolve_dots(segments):
 def below_prefix(path, own):
     """The decoded segments of a raw path below the site's prefix, or None where the path does not start with it. The
     path is split on its slashes ahead of the decode, as a browser splits it, so an escaped slash separates nothing and
-    stays inside its segment. The `.` and `..` segments resolve next, and a path cannot climb above its root, so the
-    run of leading `..` that resolve_dots keeps drops."""
+    stays inside its segment. The `.` and `..` segments resolve next, and a path cannot climb above its root, so a
+    leading run of `..` drops."""
     written = [urllib.parse.unquote(segment) for segment in path.lstrip("/").split("/")]
     segments = list(itertools.dropwhile(lambda segment: segment == "..", resolve_dots(written)))
     if written[-1] in (".", ".."):
@@ -193,8 +193,8 @@ def target_of(site, own, page, raw):
             return None
         target = site / "/".join(rest)
     else:
-        # The dot segments resolve ahead of the slash test, as resolve_dots resolves them, so a `..` can take a
-        # segment with an escaped slash off the path. A leading `..` stays for the join and for resolve.
+        # The dot segments resolve ahead of the slash test, so a `..` can take a segment with an escaped slash off the
+        # path. A leading `..` stays for the join and for resolve.
         segments = resolve_dots(urllib.parse.unquote(part) for part in path.split("/"))
         if any("/" in segment for segment in segments):
             return None
