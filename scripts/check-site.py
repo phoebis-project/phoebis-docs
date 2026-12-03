@@ -167,10 +167,10 @@ def parsed(page):
 
 
 def target_of(site, own, page, raw):
-    """The file a link lands on, a directory read as its `index.html`, a link without a path as `page` itself unless it
-    names a host and a path that names a folder never as a regular file, or None when the link resolves to nothing. A
-    path is split on its slashes ahead of the decode, and a segment that holds a slash behind its decode names no file.
-    `site` arrives resolved, since the containment test reads it against a resolved target."""
+    """The file a link lands on, a directory read as its `index.html`, a path that names a folder never as a regular
+    file and a link without a path as `page` itself unless it names a host, or None when the link resolves to nothing.
+    A path is split on its slashes ahead of the decode, and a segment that holds a slash behind its decode names no
+    file. `site` arrives resolved, since the containment test reads it against a resolved target."""
     parts = urllib.parse.urlsplit(raw)
     path = parts.path
     if "\0" in urllib.parse.unquote(path):
