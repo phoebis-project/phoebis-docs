@@ -247,6 +247,8 @@ mkdir -p "$tmp/prose"
   echo 'worktree list; with a semicolon` and ends.'
   echo 'A span of two backticks that wraps ``echo a; ls'
   echo 'more`` and ends.'
+  echo 'A second span of two backticks wraps ``echo a'
+  echo 'and holds a lone ` ahead of; its close`` and ends.'
 } > "$tmp/prose/pass.md"
 [ "$(sed -n 4p "$tmp/prose/pass.md" | wc -c)" = 122 ] || fail "the table row case is not 121 columns"
 python3 "$check" prose "$tmp/prose/pass.md" >/dev/null || fail "prose refused a page that obeys every rule"
