@@ -279,9 +279,9 @@ echo "$out" | grep -qF "index.html: https://docs.example/manual/a%2Fb/ resolves 
 mkdir -p "$tmp/escaped-prefix/scripts" "$tmp/escaped-prefix-site"
 cp "$here/scripts/check-site.py" "$tmp/escaped-prefix/scripts/"
 printf '[project]\nsite_url = "https://docs.example/a%%2Fb/"\n' > "$tmp/escaped-prefix/zensical.toml"
-echo '<a href="/a%2Fb/">ok</a>' > "$tmp/escaped-prefix-site/index.html"
+echo '<a href="/a%2Fb/">ok</a><a href="./">ok</a>' > "$tmp/escaped-prefix-site/index.html"
 python3 "$tmp/escaped-prefix/scripts/check-site.py" links "$tmp/escaped-prefix-site" >/dev/null \
-  || fail "a root-relative link under a prefix that holds an escaped slash was refused"
+  || fail "a root-relative or a relative link under a prefix that holds an escaped slash was refused"
 
 # The prose rules: each rule fires outside a code span and a fenced block and stays quiet inside them, a fence
 # closes only on its own character and length, and a span wrapped across two lines is code on both.
