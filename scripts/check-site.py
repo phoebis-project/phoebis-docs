@@ -169,13 +169,11 @@ def parsed(page):
 def target_of(site, own, page, raw):
     """The file a link lands on, a directory read as its `index.html`, a path that names a folder never as a regular
     file and a link without a path as `page` itself unless it names a host, or None when the link resolves to nothing.
-    A path is split on its slashes ahead of the decode, and a segment that holds a slash behind its decode names no
-    file. `site` arrives resolved, since the containment test reads it against a resolved target."""
+    A relative path resolves against its page's folder below the site's prefix, as a browser resolves it. A path is
+    split on its slashes ahead of the decode, and a segment that holds a slash behind its decode names no file. `site`
+    arrives resolved, since the containment test reads it against a resolved target."""
     parts = urllib.parse.urlsplit(raw)
     path = parts.path
-    if "\0" in urllib.parse.unquote(path):
-        # No file name holds a null character, and the filesystem refuses one with a ValueError.
-        return None
     if not path:
         if not parts.netloc:
             return page
@@ -183,28 +181,22 @@ def target_of(site, own, page, raw):
         path = "/"
     # A path that ends with a slash or a dot segment names a folder, and a host serves no regular file under it.
     folder = urllib.parse.unquote(path.split("/")[-1]) in ("", ".", "..")
-    if path.startswith("/"):
-        # A root-relative link must carry the prefix site_url publishes this site under. A browser resolves
-        # it against the host root, not against site/, so a link missing the prefix is dangling regardless
-        # of whether some other path happens to exist under site/.
-        rest = below_prefix(path, own)
-        if rest is None:
-            return None
-        if any("/" in segment for segment in rest):
-            # No file name holds a slash, and the join would read such a segment as two.
-            return None
-        target = site / "/".join(rest)
-    else:
-        # The dot segments resolve ahead of the slash test, so a `..` can take a segment with an escaped slash off the
-        # path. A leading `..` stays for the join and for resolve.
-        segments = resolve_dots(urllib.parse.unquote(part) for part in path.split("/"))
-        if any("/" in segment for segment in segments):
-            return None
-        # A link that climbs above the site's root names a page outside the site, also where its path comes back in by
-        # the name of the build's folder.
-        if segments.count("..") > len(page.parent.relative_to(site).parts):
-            return None
-        target = page.parent.joinpath(*segments)
+    if not path.startswith("/"):
+        # The prefix and the folder's parts are decoded names, so each one is quoted whole for the decode of
+        # below_prefix to give the same name back.
+        base = (*own.prefix, *page.parent.relative_to(site).parts)
+        path = "/".join(["", *(urllib.parse.quote(segment, safe="") for segment in base), path])
+    # A root-relative link must carry the prefix site_url publishes this site under. A browser resolves it against the
+    # host root, not against site/, so a link missing the prefix is dangling regardless of whether some other path
+    # happens to exist under site/.
+    rest = below_prefix(path, own)
+    if rest is None:
+        return None
+    if any("/" in segment or "\0" in segment for segment in rest):
+        # No file name holds a slash or a null character. The join would read a slash as two segments, and resolve
+        # refuses a null character with a ValueError.
+        return None
+    target = site.joinpath(*rest)
     target = target.resolve()
     if not target.is_relative_to(site):
         return None
