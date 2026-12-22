@@ -152,11 +152,36 @@ A run that failed for a reason outside its commit stays red until someone starts
 that links to a page which another product's newest green commit does not hold yet: once that product's run is green,
 start the failed run again, and its last job starts the deploy.
 
-A `Deploy` run that failed can be started again from its page. The build names the site's artifact after the run's
-attempt, `github-pages-<attempt>`, and the job `deploy` asks for the artifact of its own attempt, so no attempt
-publishes the site that an earlier attempt built. A new attempt runs the workflows of the run's own commit, so a run of
-a commit that does not name its artifact after the attempt gets no new attempt, and a new run from `main` takes its
-place.
+A restart of a failed `Deploy` run has to start each job of the run again. The build names the site's artifact after the
+run's attempt, `github-pages-<attempt>`, and the job `deploy` asks for the artifact of its own attempt, which the build
+of the same attempt uploads. So no attempt publishes the site that an earlier attempt built. A new attempt runs the
+workflows of the run's own commit, so a run of a commit that does not name its artifact after the attempt gets no new
+attempt, and a new run from `main` takes its place.
+
+## The settings and the harnesses of the workflows
+
+`build.yml` and `deploy.yml` read two variables and a secret, and the job `deploy` runs in an environment:
+
+| Name | Kind | Use |
+| --- | --- | --- |
+| `DOCS_APP_CLIENT_ID` | variable | the client id of the GitHub App that reads the four repositories |
+| `DOCS_APP_PRIVATE_KEY` | secret | the private key of the same GitHub App |
+| `DOCS_PUBLISH` | variable | the switch for publishing, which is on at the value `1` |
+| `github-pages` | environment | the environment that the job `deploy` runs in |
+
+With `DOCS_PUBLISH` at `1`, the build of a deploy uploads the site's artifact and the job `deploy` runs, both on `main`
+of this repository alone. With another value or none, a `Deploy` run builds the site and publishes nothing.
+
+Where the client id or the private key is not set, as in a pull request from a fork, the build reads the repositories
+with its job's own token.
+
+Ahead of the assembly, the build runs the harnesses under `scripts/tests/`. Each one tests the script of its name in
+`scripts/`:
+
+- `assemble.sh`
+- `check-site.sh`
+- `green-commits.sh`
+- `preview.sh`
 
 ## Links between products
 
