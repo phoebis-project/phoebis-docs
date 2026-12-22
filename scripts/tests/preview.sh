@@ -203,14 +203,18 @@ started=
 [ "$status" = 143 ] || fail "a server that SIGTERM ended gave the command the status $status, where 143 was due"
 
 # The build installs the Zensical that requirements.txt names, so a preview that keeps a version of its own serves the
-# pages with another one. The stand-in writes each argument on a line of its own, so a pin handed on with the file's
-# line feed puts an empty line into the record.
+# pages with another one. A preview that drops the constraint, or hands it on behind the pin, where pipx passes it to
+# Zensical, resolves a set of packages of its own below that Zensical. The stand-in writes each argument on a line of
+# its own, so a pin handed on with the file's line feed puts an empty line into the record. The preview resolves its
+# root, and mktemp can name a folder behind a symbolic link, so the expected path comes from pwd -P.
 site "$tmp/pin"
 printf 'example-pin==1.2.3\n' > "$tmp/pin/repo/requirements.txt"
 preview "$tmp/pin"
 wait_until [ -s "$tmp/pin/record/pid" ] || fail "the preview started no server: $(cat "$tmp/pin/out")"
-[ "$(cat "$tmp/pin/record/args")" = $'run\nexample-pin==1.2.3\nserve' ] \
-  || fail "pipx was handed $(paste -s -d ' ' "$tmp/pin/record/args"), where run example-pin==1.2.3 serve was due"
+constraint="--constraint \"$(cd "$tmp/pin/repo" && pwd -P)/constraints.txt\""
+[ "$(cat "$tmp/pin/record/args")" = $'run\n--pip-args\n'"$constraint"$'\nexample-pin==1.2.3\nserve' ] \
+  || fail "pipx was handed $(paste -s -d ' ' "$tmp/pin/record/args"), where run --pip-args $constraint\
+ example-pin==1.2.3 serve was due"
 kill -TERM "$started"
 wait_until ended "$started" || fail "a SIGTERM did not end the preview of a handed pin within ten seconds"
 started=

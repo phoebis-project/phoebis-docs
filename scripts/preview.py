@@ -115,8 +115,12 @@ def serve(
     server = None
     failed = None
     try:
+        # pipx splits the value of --pip-args as a shell splits a line, so the double quotes keep a path with a space
+        # whole.
+        constraints = ROOT / "constraints.txt"
+        command = ["pipx", "run", "--pip-args", f'--constraint "{constraints}"', zensical, "serve", *serve_args]
         try:
-            server = subprocess.Popen(["pipx", "run", zensical, "serve", *serve_args], cwd=out)
+            server = subprocess.Popen(command, cwd=out)
         except FileNotFoundError as error:
             if error.filename != "pipx":
                 raise

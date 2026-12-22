@@ -74,6 +74,11 @@ jobs:
           ref: ${{ github.repository == 'phoebis-project/phoebis-docs' && github.event_name == 'pull_request' && github.sha || 'main' }}
           repository: phoebis-project/phoebis-docs
           token: ${{ steps.app.outputs.token || github.token }}
+      # The versions in constraints.txt are known to build the site under this Python. The step stands ahead of the
+      # selection, the job's first call of Python, so the whole job runs under one version.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
       # OWN hands the caller's commit through, since a product's run checks its own change. The inputs reach the script
       # through the environment, so no caller's value becomes text of the shell line. The script prints its lines last
       # and all at once, so a stop leaves no output and a red step. The check behind the checkouts reads the lines from
@@ -133,17 +138,15 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/commits"
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: "3.x"
       - run: scripts/tests/assemble.sh
       - run: scripts/tests/check-site.sh
       - run: scripts/tests/green-commits.sh
       - run: scripts/tests/preview.sh
       - run: python3 scripts/assemble.py --checkout router=checkouts/router --checkout companion=checkouts/companion --checkout proxy=checkouts/proxy
       # requirements.txt holds the pin, the version the site is written and checked against. A newer Zensical may warn
-      # on syntax this one accepts, and a warning fails the build below.
-      - run: pip install -r requirements.txt
+      # on syntax this one accepts, and a warning fails the build below. constraints.txt holds the version of each
+      # package below Zensical, so a release of one of them does not change a build that no commit changed.
+      - run: pip install -r requirements.txt -c constraints.txt
       - run: zensical build --clean --strict
         working-directory: build
       - run: python3 scripts/check-site.py links
