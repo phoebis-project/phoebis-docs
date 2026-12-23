@@ -51,12 +51,13 @@ that file, and into no other. It writes nothing, removes nothing and prints one 
 
 ## The preview
 
-A local run needs Python 3.11.5 or later and `pipx`, which runs the pinned version of Zensical. `requirements.txt` at
-this repository's root holds that pin and nothing else, one line without a comment, since the preview and the build
-command below hand the file's text to `pipx run`. It is the pin's one place. `constraints.txt` beside it holds one
-version for each package below Zensical. The workflow, the preview and the strict build command read both files. A
-change of the Zensical pin brings a new `constraints.txt`, which names the packages of an environment that built the
-site green with that pin. One command assembles the tree from local checkouts of the three products and serves it:
+A local run needs `pipx`, which runs the pinned version of Zensical, and Python 3.11.5 or later, which is also the
+minimum for the Python that `pipx` runs under. `requirements.txt` at this repository's root holds that pin and nothing
+else, one line without a comment, since the preview and the build command below hand the file's text to `pipx run`. It
+is the pin's one place. `constraints.txt` beside it holds one version for each package below Zensical. The preview, the
+strict build command below and the workflow read both files. A change of the Zensical pin brings a new
+`constraints.txt`, which names the packages of an environment that built the site green with that pin. One command
+assembles the tree from local checkouts of the three products and serves it:
 
 ```sh
 python3 scripts/preview.py --checkout router=../phoebis --checkout companion=../phoebis-companion --checkout proxy=../phoebis-proxy
